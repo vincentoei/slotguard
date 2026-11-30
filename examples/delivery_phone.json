@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "evidence": {
+    "primary": {"transcript": "plus sixty two zero zero twelve thirty four", "source": "fictional-typed-fixture-not-actual-ASR"},
+    "alternatives": [{"transcript": "0062 1234", "source": "fictional-secondary-fixture"}]
+  },
+  "slot": {"name": "contact_phone", "kind": "digit_string", "digit_count": 8},
+  "context": {"requested_slot": "contact_phone"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": {"kind": "hand_set_fixture", "candidate_digit_string": "+62001234", "probability": 0.8, "fixture_id": "fictional-contact-phone-v1"}
+}

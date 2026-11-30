@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "zero zero twelve thirty four", "source": "fictional-typed-fixture-not-actual-ASR"}},
+  "slot": {"name": "booking_reference", "kind": "digit_string", "digit_count": 6},
+  "context": {"requested_slot": "booking_reference"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": null
+}

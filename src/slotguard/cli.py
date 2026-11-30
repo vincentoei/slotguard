@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from . import (
-    ASREvidence, ASRHypothesis, DateFixtureScorer, FixtureScorer, IllustrativeCosts,
+    ASREvidence, ASRHypothesis, DateFixtureScorer, DigitStringFixtureScorer, FixtureScorer, IllustrativeCosts,
     InterpretationContext, Policy, RecoveryState, SlotDefinition, decide,
 )
 
@@ -17,7 +17,7 @@ class _Example:
     slot: SlotDefinition
     context: InterpretationContext
     state: RecoveryState
-    score_fixture: FixtureScorer | DateFixtureScorer | None
+    score_fixture: FixtureScorer | DateFixtureScorer | DigitStringFixtureScorer | None
 
 
 def _object(
@@ -68,30 +68,36 @@ def _load_example(path: Path) -> _Example:
     if _integer(fields["schema_version"]) != 1:
         raise ValueError("Only fixture schema_version 1 is supported")
     evidence = _object(fields["evidence"], ("primary",), ("alternatives",))
-    slot = _object(fields["slot"], ("name", "kind"), ("currency",))
+    slot = _object(fields["slot"], ("name", "kind"), ("currency", "digit_count"))
+    digit_count = _integer(slot["digit_count"]) if slot.get("digit_count") is not None else None
     if slot["kind"] == "amount" and slot.get("currency") == "IDR":
-        definition = SlotDefinition(name=_string(slot["name"]))
+        definition = SlotDefinition(name=_string(slot["name"]), digit_count=digit_count)
     elif slot["kind"] == "date" and slot.get("currency") is None:
-        definition = SlotDefinition(name=_string(slot["name"]), kind="date")
+        definition = SlotDefinition(name=_string(slot["name"]), kind="date", digit_count=digit_count)
+    elif slot["kind"] == "digit_string" and slot.get("currency") is None:
+        definition = SlotDefinition(name=_string(slot["name"]), kind="digit_string", digit_count=digit_count)
     else:
-        raise ValueError("Supported slots are IDR amounts or calendar dates without currency")
+        raise ValueError("Supported slots are IDR amounts, calendar dates or digit strings without currency")
     context = _object(fields["context"], ("requested_slot",), (
         "prior_utterances", "call_date", "timezone", "established_month", "established_year",
     ))
     state = _object(fields["state"], ("exchanges_used", "max_exchanges"))
-    scorer: FixtureScorer | DateFixtureScorer | None = None
+    scorer: FixtureScorer | DateFixtureScorer | DigitStringFixtureScorer | None = None
     if fields["score_fixture"] is not None:
-        value_key = "candidate_date" if definition.kind == "date" else "candidate_rupiah"
+        value_key = {
+            "amount": "candidate_rupiah", "date": "candidate_date", "digit_string": "candidate_digit_string",
+        }[definition.kind]
         score = _object(fields["score_fixture"], ("kind", value_key, "probability", "fixture_id"))
         if score["kind"] != "hand_set_fixture":
             raise ValueError("Score kind must explicitly be hand_set_fixture")
         probability = _number(score["probability"]) if score["probability"] is not None else None
         fixture_id = _string(score["fixture_id"])
-        scorer = (
-            DateFixtureScorer(_string(score[value_key]), probability, fixture_id)
-            if definition.kind == "date"
-            else FixtureScorer(_integer(score[value_key]), probability, fixture_id)
-        )
+        if definition.kind == "digit_string":
+            scorer = DigitStringFixtureScorer(_string(score[value_key]), probability, fixture_id)
+        elif definition.kind == "date":
+            scorer = DateFixtureScorer(_string(score[value_key]), probability, fixture_id)
+        else:
+            scorer = FixtureScorer(_integer(score[value_key]), probability, fixture_id)
     return _Example(
         ASREvidence(
             _hypothesis(evidence["primary"]),
