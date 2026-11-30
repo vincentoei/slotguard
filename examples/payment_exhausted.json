@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "evidence": {
+    "primary": {"transcript": "", "source": "typed-missing-transcript-fixture-not-actual-ASR"}
+  },
+  "slot": {"name": "promised_payment_amount", "kind": "amount", "currency": "IDR"},
+  "context": {"requested_slot": "promised_payment_amount"},
+  "state": {"exchanges_used": 2, "max_exchanges": 2},
+  "score_fixture": null
+}

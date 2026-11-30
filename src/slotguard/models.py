@@ -1,0 +1,128 @@
+"""Value contracts for stored evidence and observable decisions."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from math import isfinite
+from typing import Literal
+
+
+class Action(StrEnum):
+    ACCEPT = "accept"
+    CONFIRM = "confirm"
+    CLARIFY = "clarify"
+    UNRESOLVED = "unresolved"
+
+
+class Policy(StrEnum):
+    THRESHOLD = "threshold"
+    ALWAYS_CONFIRM = "always-confirm"
+    NEVER_CONFIRM = "never-confirm"
+
+
+class Reason(StrEnum):
+    AMOUNT_NORMALIZED = "amount_normalized"
+    MISSING_AMOUNT = "missing_amount"
+    UNSUPPORTED_EXPRESSION = "unsupported_expression"
+    UNSUPPORTED_CURRENCY = "unsupported_currency"
+    FRACTIONAL_RUPIAH = "fractional_rupiah"
+    AMBIGUOUS_AMOUNT = "ambiguous_amount"
+    FIXTURE_SCORE = "fixture_score"
+    PROBABILITY_UNAVAILABLE = "probability_unavailable"
+    BELOW_OR_EQUAL_THRESHOLD = "acceptance_cost_at_or_below_turn_cost"
+    ABOVE_THRESHOLD = "acceptance_cost_above_turn_cost"
+    ALWAYS_CONFIRM = "always_confirm_control"
+    NEVER_CONFIRM = "never_confirm_control"
+    BUDGET_EXHAUSTED = "recovery_budget_exhausted"
+
+
+@dataclass(frozen=True)
+class ASRHypothesis:
+    transcript: str
+    source: str
+
+
+@dataclass(frozen=True)
+class ASREvidence:
+    primary: ASRHypothesis
+    alternatives: tuple[ASRHypothesis, ...] = ()
+
+
+@dataclass(frozen=True)
+class SlotDefinition:
+    name: str = "promised_payment_amount"
+    kind: Literal["amount"] = "amount"
+    currency: Literal["IDR"] = "IDR"
+
+    def __post_init__(self) -> None:
+        if self.kind != "amount" or self.currency != "IDR":
+            raise ValueError("This core supports only whole-rupiah amount slots")
+
+
+@dataclass(frozen=True)
+class InterpretationContext:
+    requested_slot: str
+    prior_utterances: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AmountCandidate:
+    rupiah: int
+
+
+@dataclass(frozen=True)
+class NormalizedAmount:
+    candidate: AmountCandidate | None
+    reason: Reason
+
+
+@dataclass(frozen=True)
+class CorrectnessEstimate:
+    probability: float | None
+    source: str
+    is_fixture: bool
+
+    def __post_init__(self) -> None:
+        p = self.probability
+        if p is not None and (isinstance(p, bool) or not isfinite(p) or not 0 <= p <= 1):
+            raise ValueError("Correctness probability must be absent or finite in [0, 1]")
+        if not self.source.strip():
+            raise ValueError("A correctness estimate must identify its source")
+
+
+@dataclass(frozen=True)
+class RecoveryState:
+    exchanges_used: int = 0
+    max_exchanges: int = 2
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.exchanges_used) is not int
+            or type(self.max_exchanges) is not int
+            or not 0 <= self.exchanges_used <= self.max_exchanges <= 2
+        ):
+            raise ValueError("Recovery state must satisfy 0 <= used <= maximum <= 2")
+
+
+@dataclass(frozen=True)
+class IllustrativeCosts:
+    miss: float = 10.0
+    recovery_turn: float = 1.0
+    unresolved: float = 5.0
+
+    def __post_init__(self) -> None:
+        for value in (self.miss, self.recovery_turn, self.unresolved):
+            if isinstance(value, bool) or not isfinite(value) or value < 0:
+                raise ValueError("Illustrative costs must be finite and nonnegative")
+        if self.miss == 0:
+            raise ValueError("The wrong-acceptance penalty must be positive")
+
+
+@dataclass(frozen=True)
+class Decision:
+    candidate: AmountCandidate | None
+    estimate: CorrectnessEstimate | None
+    action: Action
+    reasons: tuple[Reason, ...]
+    state: RecoveryState
+    policy: Policy
+    costs: IllustrativeCosts

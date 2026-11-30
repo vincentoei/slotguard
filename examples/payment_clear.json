@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "evidence": {
+    "primary": {"transcript": "lima puluh ribu", "source": "typed-transcript-fixture-not-actual-ASR"}
+  },
+  "slot": {"name": "promised_payment_amount", "kind": "amount", "currency": "IDR"},
+  "context": {"requested_slot": "promised_payment_amount"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": {
+    "kind": "hand_set_fixture",
+    "candidate_rupiah": 50000,
+    "probability": 0.99,
+    "fixture_id": "illustrative-clear-partial-payment-v1"
+  }
+}
