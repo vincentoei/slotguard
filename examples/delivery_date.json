@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "lima belas Maret", "source": "typed-transcript-fixture-not-actual-ASR"}},
+  "slot": {"name": "delivery_date", "kind": "date"},
+  "context": {"requested_slot": "delivery_date", "established_year": 2027},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": {"kind": "hand_set_fixture", "candidate_date": "2027-03-15", "probability": 0.8, "fixture_id": "illustrative-delivery-date-v1"}
+}

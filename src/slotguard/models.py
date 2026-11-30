@@ -1,6 +1,7 @@
 """Value contracts for stored evidence and observable decisions."""
 
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from math import isfinite
 from typing import Literal
@@ -20,6 +21,13 @@ class Policy(StrEnum):
 
 
 class Reason(StrEnum):
+    DATE_NORMALIZED = "date_normalized"
+    MISSING_DATE = "missing_date"
+    MISSING_DATE_CONTEXT = "missing_date_context"
+    INVALID_DATE_CONTEXT = "invalid_date_context"
+    CONFLICTING_DATE_CONTEXT = "conflicting_date_context"
+    INVALID_CALENDAR_DATE = "invalid_calendar_date"
+    AMBIGUOUS_DATE = "ambiguous_date"
     AMOUNT_NORMALIZED = "amount_normalized"
     MISSING_AMOUNT = "missing_amount"
     UNSUPPORTED_EXPRESSION = "unsupported_expression"
@@ -50,18 +58,27 @@ class ASREvidence:
 @dataclass(frozen=True)
 class SlotDefinition:
     name: str = "promised_payment_amount"
-    kind: Literal["amount"] = "amount"
-    currency: Literal["IDR"] = "IDR"
+    kind: Literal["amount", "date"] = "amount"
+    currency: Literal["IDR"] | None = None
 
     def __post_init__(self) -> None:
-        if self.kind != "amount" or self.currency != "IDR":
-            raise ValueError("This core supports only whole-rupiah amount slots")
+        if self.kind == "amount" and self.currency is None:
+            object.__setattr__(self, "currency", "IDR")
+        if self.kind not in ("amount", "date") or (
+            self.kind == "amount" and self.currency != "IDR"
+            or self.kind == "date" and self.currency is not None
+        ):
+            raise ValueError("Supported slots are whole-rupiah amounts or calendar dates without currency")
 
 
 @dataclass(frozen=True)
 class InterpretationContext:
     requested_slot: str
     prior_utterances: tuple[str, ...] = ()
+    call_date: str | None = None
+    timezone: str | None = None
+    established_month: int | None = None
+    established_year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +89,21 @@ class AmountCandidate:
 @dataclass(frozen=True)
 class NormalizedAmount:
     candidate: AmountCandidate | None
+    reason: Reason
+
+
+@dataclass(frozen=True)
+class DateCandidate:
+    iso_date: str
+
+    def __post_init__(self) -> None:
+        if date.fromisoformat(self.iso_date).isoformat() != self.iso_date:
+            raise ValueError("A date candidate must use YYYY-MM-DD")
+
+
+@dataclass(frozen=True)
+class NormalizedDate:
+    candidate: DateCandidate | None
     reason: Reason
 
 
@@ -119,7 +151,7 @@ class IllustrativeCosts:
 
 @dataclass(frozen=True)
 class Decision:
-    candidate: AmountCandidate | None
+    candidate: AmountCandidate | DateCandidate | None
     estimate: CorrectnessEstimate | None
     action: Action
     reasons: tuple[Reason, ...]

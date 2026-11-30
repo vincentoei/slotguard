@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "the fifteenth", "source": "typed-transcript-fixture-not-actual-ASR"}},
+  "slot": {"name": "appointment_date", "kind": "date"},
+  "context": {"requested_slot": "appointment_date", "established_month": 3, "established_year": 2027},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": null
+}
