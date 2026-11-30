@@ -1,0 +1,3 @@
+# Include bounded recovery planning in v1
+
+Spoken confirmations and corrections can themselves be misunderstood, so the original single-turn threshold does not model the complete recovery cost. V1 will include a planner bounded to two recovery exchanges, an explicit action-conditioned recovery outcome model, and a held-out comparison against the retained threshold policy; the project has no fixed deadline and prioritizes this complete evaluation over the earlier 48-hour scope. This adds recovery-data and modeling requirements, and any optimality claim is limited to the declared model, costs, allowed actions, and horizon.
