@@ -18,17 +18,21 @@ cd slotguard
 # Check out the issue branch until it is merged:
 git switch feat/issue-2-payment-amount-core
 uv sync --locked
-uv run --locked slotguard examples/payment_uncertain.json
-uv run --locked pytest
-uv run --locked mypy
+uv run --locked --no-env-file slotguard examples/payment_uncertain.json
+uv run --locked --no-env-file pytest
+uv run --locked --no-env-file mypy
 ```
+
+These fixture commands require no `.env` file or API credentials. The
+`--no-env-file` flag overrides an inherited `UV_ENV_FILE` setting, which otherwise
+makes `uv` fail if the specified environment file does not exist.
 
 The command prints one JSONL record per policy. To select a policy, change costs,
 or append identical records to a file:
 
 ```bash
-uv run --locked slotguard examples/payment_uncertain.json --policy threshold --miss-cost 3 --log decisions.jsonl
-uv run --locked python -m slotguard examples/payment_fractional.json
+uv run --locked --no-env-file slotguard examples/payment_uncertain.json --policy threshold --miss-cost 3 --log decisions.jsonl
+uv run --locked --no-env-file python -m slotguard examples/payment_fractional.json
 ```
 
 Each policy starts from the same input state. The examples produce:
