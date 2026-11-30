@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "evidence": {
+    "primary": {
+      "transcript": "Saya akan bayar dua juta lima ratus ribu rupiah.",
+      "source": "typed-primary-transcript-fixture-not-actual-ASR"
+    },
+    "alternatives": [
+      {
+        "transcript": "dua juta lima puluh ribu",
+        "source": "typed-alternative-transcript-fixture-not-actual-ASR"
+      }
+    ]
+  },
+  "slot": {"name": "promised_payment_amount", "kind": "amount", "currency": "IDR"},
+  "context": {"requested_slot": "promised_payment_amount", "prior_utterances": ["Berapa yang akan Anda bayar?"]},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": {
+    "kind": "hand_set_fixture",
+    "candidate_rupiah": 2500000,
+    "probability": 0.8,
+    "fixture_id": "illustrative-uncertain-payment-v1"
+  }
+}
