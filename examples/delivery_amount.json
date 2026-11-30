@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "dua ratus ribu", "source": "typed-transcript-fixture-not-actual-ASR"}},
+  "slot": {"name": "cash_on_delivery_amount", "kind": "amount", "currency": "IDR"},
+  "context": {"requested_slot": "cash_on_delivery_amount"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": {"kind": "hand_set_fixture", "candidate_rupiah": 200000, "probability": 0.8, "fixture_id": "illustrative-delivery-amount-v1"}
+}

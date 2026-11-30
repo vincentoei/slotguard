@@ -4,7 +4,8 @@ An inspectable Python decision core for whole-rupiah amounts, calendar dates, an
 ASR evidence. This implements [issue #2](https://github.com/vincentoei/slotguard/issues/2)
 and [issue #3](https://github.com/vincentoei/slotguard/issues/3), plus
 [issue #4](https://github.com/vincentoei/slotguard/issues/4) and
-[issue #5](https://github.com/vincentoei/slotguard/issues/5),
+[issue #5](https://github.com/vincentoei/slotguard/issues/5), with the local comparison demo from
+[issue #6](https://github.com/vincentoei/slotguard/issues/6),
 not the complete v1 speech system. Included transcripts and scores are explicitly
 hand-written fixtures. There is no live ASR, calibrated correctness model, Jev
 integration or bounded optimizer in this slice. Payment-amount recovery replays
@@ -24,17 +25,98 @@ runtime and development dependencies, and `pyproject.toml` pins the build backen
 git clone https://github.com/vincentoei/slotguard.git
 cd slotguard
 # Check out the issue branch until it is merged:
-git switch feat/issue-5-bounded-recovery
+git switch feat/issue-6-demo
 uv sync --locked
 uv run --locked --no-env-file slotguard examples/payment_uncertain.json
 uv run --locked --no-env-file pytest
 uv run --locked --no-env-file mypy
 uv run --locked --no-env-file python scripts/smoke_examples.py
+uv run --locked --no-env-file python scripts/smoke_demo.py
+uv run --locked --no-env-file python scripts/demo.py
 ```
 
 These fixture commands require no `.env` file or API credentials. The
 `--no-env-file` flag overrides an inherited `UV_ENV_FILE` setting, which otherwise
 makes `uv` fail if the specified environment file does not exist.
+
+## Local comparison demo
+
+Open the generated `dist/demo.html` in a browser. It is a self-contained offline
+app; it needs no server, network, browser dependencies, or model credentials.
+For a different destination, use `python scripts/demo.py --output /tmp/demo.html`
+inside the same `uv run --locked --no-env-file` environment.
+The scenario selector exposes all nine combinations below, plus four recovery
+and ambiguity examples. With JavaScript disabled, all comparisons remain visible.
+
+| Scenario | Slot / fictional fixture | Initial candidate | SlotGuard threshold | Always-confirm |
+|---|---|---|---|---|
+| Payment | `payment_clear.json` / promised amount | IDR 50,000 | accept (`p=0.99`) | confirm |
+| Payment | `payment_date.json` / promised date | 2026-11-05 | accept (`p=0.99`) | confirm |
+| Payment | `payment_reference.json` / account/reference | `001234` | accept (`p=0.99`) | confirm |
+| Delivery | `delivery_amount.json` / cash on delivery | IDR 200,000 | confirm (`p=0.8`) | confirm |
+| Delivery | `delivery_date.json` / delivery date | 2027-03-15 | confirm (`p=0.8`) | confirm |
+| Delivery | `delivery_phone.json` / contact phone | `+62001234` | confirm (`p=0.8`) | confirm |
+| Appointment | `appointment_amount.json` / fee/deposit | IDR 50,000 | accept (`p=0.99`) | confirm |
+| Appointment | `appointment_date.json` / calendar date | 2027-03-15 | confirm (estimate absent) | confirm |
+| Appointment | `appointment_reference.json` / booking/reference | `001234` | confirm (estimate absent) | confirm |
+
+Every comparison shows the initial captured candidate, available estimate and its
+provenance, action, structured reasons, reserved recovery count, final candidate,
+final action, final outcome, and scorer/fallback status on both sides. Always-confirm
+bypasses scoring, so its estimate is unavailable. Inspect the evidence/context and
+expand the public command output for the complete JSON records, including the
+never-confirm control. Both sides use the same evidence, context, and two-question
+budget. Business validation and execution remain the host's responsibility.
+
+The app is a renderer around `python -m slotguard examples/<fixture>.json`.
+All candidates, decisions, scores, reasons, state, and recovery evaluations come
+from that public command and the existing core. The browser only selects an
+already-generated comparison; it contains no extraction, scoring, or policy logic.
+
+The four additional examples expose important limits:
+
+- **Corrected amount:** replay the stored correction from 2,500,000 to 50,000,
+  followed by affirmation. Both sides correctly accept after two reserved exchanges.
+- **Ambiguous date:** “tanggal lima atau enam November 2026” has no candidate.
+  Both sides clarify with `ambiguous_date`; no reply is supplied, so the final
+  outcome is **not observed**, not caller-unresolved or accepted.
+- **Misunderstood correction:** SlotGuard wrongly accepts 500,000 when the
+  evaluation reference is 50,000. Always-confirm needs an absent second branch,
+  reported as **unsupported_branch**, not caller nonresponse.
+- **Unresolved amount:** stored replies exhaust the shared two-exchange budget.
+  Both sides finish explicitly unresolved.
+
+Recovery traces retain each reply, replacement, fresh estimate, action, reason,
+response interpretation, and count. Amount recovery examples have a separate,
+collapsed **idealized comparison**, using the public oracle baseline that assumes
+perfect reply understanding and correction capture. Evaluation references are
+used only by that baseline and outcome evaluation, never runtime decisions.
+
+**Evidence limits:** these are typed, hand-written transcripts and hand-set score
+fixtures. There are no audio recordings, prerecorded video, actual ASR/Jev/classifier
+execution, empirical recovery model, or optimizer in this app. Its static offline
+output is a fixture fallback, not a recorded human demonstration. This early demo
+does not satisfy later actual-model, recorded-speech, or held-out human-evidence
+deliverables. Direct acceptance without an evaluation reference is labelled
+“accepted; correctness not evaluated”. An initial confirmation or clarification
+without matching response evidence is labelled “not observed”. It never implies
+successful recovery. Date and digit-string response recovery are outside the
+current core boundary; only initial decisions are demonstrated for those slots.
+
+Issue #6 acceptance evidence:
+
+| Acceptance criterion | Evidence / limit |
+|---|---|
+| All nine agreed fictional combinations through the approved boundary | Table above; `scripts/smoke_demo.py` checks all nine initial candidates/actions; two new amount examples also match direct `decide` outputs in `tests/test_demo.py` |
+| Candidate, estimate, action, structured reason, recovery count, final outcome on both sides | 26 policy panels; `tests/test_demo.py` checks the required fields; smoke checks visible actions, reasons, counts and outcomes against the command |
+| Correction and ambiguous clarification; idealized/stored/actual distinctions | Four extra examples; `test_demo_keeps_stored_recovery_idealized_results_and_missing_branches_distinct`; stored recovery and separate oracle results are inspected by the smoke run |
+| Honest score and recording labels; no later-deliverable claims | Persistent notice, per-score fixture provenance, explicit service/fallback status, and evidence limits above; no recordings or model execution claimed |
+| App smoke and public-boundary examples reuse the core | `python scripts/smoke_demo.py` builds the app, parses all 13 outputs, verifies selector targets and policy panels, and checks exact public-command equality; CI runs it alongside `scripts/smoke_examples.py` |
+
+The smoke run verifies generated HTML and core/command behavior. It does not
+verify browser layout, keyboard interaction, or assistive-technology behavior;
+those require a browser review. Pending final outcomes and actual speech/model
+performance remain unverified for the reasons above.
 
 ## Configuration and reproducibility
 
@@ -63,11 +145,13 @@ pins must receive deliberate maintenance, including security updates.
 [CI](.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual
 dispatch. It installs the pinned uv and Python versions, installs locked
 development requirements, runs the full behavioral suite and strict typechecking,
-and checks thirteen initial-decision examples plus three recovery examples against their documented outcomes. The
+and checks sixteen initial-decision examples plus three recovery examples against their documented outcomes. The
 smoke check also verifies that every policy keeps the initial captured value,
 score fixtures are labelled, and the appended JSONL log exactly matches stdout.
 Actions are pinned to immutable commits, and the workflow has read-only source
 permissions. No dotenv file or paid inference is required.
+The demo smoke additionally builds and inspects all nine combinations and four
+recovery/ambiguity illustrations using the same public command outputs.
 
 CI also builds a wheel, installs it with runtime dependencies in a separate
 environment, and runs `scripts/check_installed_consumer.py` with system timezone

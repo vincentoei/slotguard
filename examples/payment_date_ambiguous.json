@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "tanggal lima atau enam November 2026", "source": "typed-transcript-fixture-not-actual-ASR"}},
+  "slot": {"name": "promised_payment_date", "kind": "date"},
+  "context": {"requested_slot": "promised_payment_date"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": null
+}

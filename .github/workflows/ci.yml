@@ -49,6 +49,9 @@ jobs:
       - name: Check command examples and JSONL logging
         run: uv run --locked --no-env-file python scripts/smoke_examples.py
 
+      - name: Build and smoke check the nine-combination demo
+        run: uv run --locked --no-env-file python scripts/smoke_demo.py
+
       - name: Build wheel and check installed consumer without system timezone data
         env:
           PYTHONTZPATH: ""
