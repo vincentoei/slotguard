@@ -13,8 +13,9 @@ Use uv **0.11.14**, enforced by `tool.uv.required-version` in `pyproject.toml`.
 The default development and CI interpreter is **Python 3.12.13**, pinned in
 `.python-version`; uv can download it automatically. The package accepts Python
 3.12+, but CI currently checks the pinned interpreter on Ubuntu 24.04.
-There are no third-party runtime dependencies. `uv.lock` pins every development
-dependency, and `pyproject.toml` pins the build backend.
+The runtime dependency `tzdata==2026.6` supplies a versioned IANA timezone
+inventory and timezone data for hosts without a system database. `uv.lock` pins
+runtime and development dependencies, and `pyproject.toml` pins the build backend.
 
 ```bash
 git clone https://github.com/vincentoei/slotguard.git
@@ -64,6 +65,27 @@ smoke check also verifies that every policy keeps the initial captured value,
 score fixtures are labelled, and the appended JSONL log exactly matches stdout.
 Actions are pinned to immutable commits, and the workflow has read-only source
 permissions. No dotenv file or paid inference is required.
+
+CI also builds a wheel, installs it with runtime dependencies in a separate
+environment, and runs `scripts/check_installed_consumer.py` with system timezone
+lookup disabled. This checks a custom scorer against both candidate types,
+conversion of a UTC call timestamp to Jakarta's local date, all three date
+contexts and policies, clarification cases, and exact core/CLI/log agreement.
+Strict mypy includes this consumer's implementation of `ReliabilityScorer`.
+
+To reproduce this installed-package check on Linux:
+
+```bash
+uv build --wheel
+consumer_dir=$(mktemp -d)
+uv venv "$consumer_dir/venv"
+uv pip install --python "$consumer_dir/venv/bin/python" dist/*.whl
+PYTHONTZPATH="" "$consumer_dir/venv/bin/python" -I scripts/check_installed_consumer.py
+```
+
+Expected: 27 installed date decisions and the amount consumer contract pass.
+`PYTHONTZPATH=""` exercises packaged timezone data; the library does not change
+the host application's timezone search path.
 
 The Python/uv pins and lockfile control the application environment; hosted runner
 images and external package availability can still change. A green run covers
@@ -142,6 +164,9 @@ fixture score. A date candidate is `DateCandidate(iso_date="2027-03-15")`.
 Date slots have no currency. Existing amount slots still default to IDR.
 Both fixture scorers implement the shared `ReliabilityScorer` protocol, whose
 candidate argument now accepts `AmountCandidate | DateCandidate`.
+Custom scorers must accept both types and narrow with `isinstance` before reading
+`rupiah` or `iso_date`. The installed consumer script provides a typechecked
+example; its hand-set score remains a fixture rather than calibrated evidence.
 
 The primary transcript alone supplies the candidate. Alternative transcripts
 remain available to a scorer as evidence; they do not replace the primary value
@@ -226,6 +251,13 @@ Supported forms are:
   independently using supplied context. No month/year is inherited from A.
   Repeated corrections and alternatives joined by `or`/`atau` require clarification.
 
+Timezone names are validated against the pinned `tzdata` package's IANA inventory,
+independently of host files. Packaged names and aliases such as `UTC`, `Etc/UTC`,
+and `US/Eastern` are supported; `localtime`, `posix/…`, and `right/…` are rejected
+with `invalid_date_context`. Adding a newly introduced IANA name requires a
+deliberate `tzdata` pin/lockfile update. Calendar arithmetic continues to use the
+explicit local `call_date`; this core does not convert timestamps.
+
 For `tanggal lima besok`, call date `2026-11-04` in `Asia/Jakarta` yields
 `2026-11-05`; call date `2026-11-14` conflicts and yields no candidate.
 Established month/year constrains explicit and relative dates too: conflicting
@@ -275,6 +307,10 @@ numeric differences, shared primary candidates, business-validity separation,
 state updates, and exhausted budgets. `tests/test_amounts.py` checks the approved
 Indonesian/English examples, near misses, half-million expressions, exact
 integers, and unsupported forms. Strict mypy checks both implementation and tests.
+Timezone regressions cover packaged names/aliases, rejection of host-specific
+keys, and resolution in a subprocess with system timezone lookup disabled. The
+installed wheel consumer additionally checks the scorer/core/CLI integration
+outside the source checkout with that lookup disabled.
 
 Issue #3 acceptance evidence:
 

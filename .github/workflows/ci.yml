@@ -48,3 +48,12 @@ jobs:
 
       - name: Check command examples and JSONL logging
         run: uv run --locked --no-env-file python scripts/smoke_examples.py
+
+      - name: Build wheel and check installed consumer without system timezone data
+        env:
+          PYTHONTZPATH: ""
+        run: |
+          uv build --wheel
+          uv venv "$RUNNER_TEMP/slotguard-consumer"
+          uv pip install --python "$RUNNER_TEMP/slotguard-consumer/bin/python" dist/*.whl
+          "$RUNNER_TEMP/slotguard-consumer/bin/python" -I scripts/check_installed_consumer.py

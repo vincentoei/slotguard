@@ -1,6 +1,51 @@
+import json
+import os
+import subprocess
+import sys
+
 import pytest
 
 from slotguard import InterpretationContext, Reason, normalize_date
+
+
+def test_date_normalizer_works_without_system_timezone_data() -> None:
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", """
+from dataclasses import asdict
+import json
+from slotguard import InterpretationContext, normalize_date
+result = normalize_date("tanggal lima besok", InterpretationContext(
+    "date", call_date="2026-11-04", timezone="Asia/Jakarta",
+))
+print(json.dumps(asdict(result)))
+"""],
+        env={**os.environ, "PYTHONTZPATH": ""},
+        check=True, capture_output=True, text=True,
+    )
+
+    assert json.loads(result.stdout) == {
+        "candidate": {"iso_date": "2026-11-05"}, "reason": "date_normalized",
+    }
+
+
+@pytest.mark.parametrize("timezone", ["localtime", "posix/Asia/Jakarta", "right/Asia/Jakarta"])
+def test_host_specific_timezone_keys_require_clarification(timezone: str) -> None:
+    result = normalize_date("tomorrow", InterpretationContext(
+        "date", call_date="2026-11-04", timezone=timezone,
+    ))
+
+    assert result.candidate is None
+    assert result.reason is Reason.INVALID_DATE_CONTEXT
+
+
+@pytest.mark.parametrize("timezone", ["Asia/Jakarta", "UTC", "Etc/UTC", "US/Eastern"])
+def test_packaged_iana_names_and_aliases_are_supported(timezone: str) -> None:
+    result = normalize_date("tomorrow", InterpretationContext(
+        "date", call_date="2026-11-04", timezone=timezone,
+    ))
+
+    assert result.candidate is not None
+    assert result.candidate.iso_date == "2026-11-05"
 
 
 def test_full_indonesian_calendar_date() -> None:

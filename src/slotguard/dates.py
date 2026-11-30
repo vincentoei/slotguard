@@ -1,12 +1,13 @@
 """Frozen calendar-date grammar; no implicit clock or business defaults."""
 
 from datetime import date, timedelta
+from importlib.resources import files
 import re
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .models import DateCandidate, InterpretationContext, NormalizedDate, Reason
 
 
+_IANA_TIMEZONES = frozenset(files("tzdata").joinpath("zones").read_text(encoding="utf-8").splitlines())
 _MONTHS = {
     name: month
     for names in (
@@ -57,12 +58,12 @@ def normalize_date(transcript: str, context: InterpretationContext) -> Normalize
     for component, maximum in ((context.established_month, 12), (context.established_year, 9999)):
         if component is not None and (type(component) is not int or not 1 <= component <= maximum):
             return NormalizedDate(None, Reason.INVALID_DATE_CONTEXT)
+    if context.timezone is not None and context.timezone not in _IANA_TIMEZONES:
+        return NormalizedDate(None, Reason.INVALID_DATE_CONTEXT)
     try:
         if context.call_date is not None:
             DateCandidate(context.call_date)
-        if context.timezone is not None:
-            ZoneInfo(context.timezone)
-    except (ValueError, ZoneInfoNotFoundError):
+    except ValueError:
         return NormalizedDate(None, Reason.INVALID_DATE_CONTEXT)
     if len(transcript) > 256:
         return NormalizedDate(None, Reason.UNSUPPORTED_EXPRESSION)
