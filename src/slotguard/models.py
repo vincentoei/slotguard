@@ -21,6 +21,14 @@ class Policy(StrEnum):
     NEVER_CONFIRM = "never-confirm"
 
 
+class ResponseKind(StrEnum):
+    AFFIRMATION = "affirmation"
+    REJECTION = "rejection"
+    CORRECTION = "correction"
+    SILENCE = "silence"
+    UNCLEAR = "unclear"
+
+
 class Reason(StrEnum):
     DIGIT_STRING_NORMALIZED = "digit_string_normalized"
     MISSING_DIGIT_STRING = "missing_digit_string"
@@ -46,6 +54,11 @@ class Reason(StrEnum):
     ALWAYS_CONFIRM = "always_confirm_control"
     NEVER_CONFIRM = "never_confirm_control"
     BUDGET_EXHAUSTED = "recovery_budget_exhausted"
+    RESPONSE_AFFIRMED = "response_affirmed_checked_value"
+    RESPONSE_REJECTED = "response_rejected_without_replacement"
+    RESPONSE_SILENT = "response_silent"
+    RESPONSE_UNCLEAR = "response_unclear"
+    RESPONSE_CORRECTION = "response_replacement_reassessed"
 
 
 @dataclass(frozen=True)
@@ -183,3 +196,4 @@ class Decision:
     state: RecoveryState
     policy: Policy
     costs: IllustrativeCosts
+    response_kind: ResponseKind | None = None

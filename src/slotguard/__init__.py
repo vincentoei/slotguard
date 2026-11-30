@@ -6,6 +6,19 @@ from .digit_strings import normalize_digit_string as normalize_digit_string
 from .core import FixtureScorer as FixtureScorer, ReliabilityScorer as ReliabilityScorer, decide as decide
 from .core import DateFixtureScorer as DateFixtureScorer
 from .core import DigitStringFixtureScorer as DigitStringFixtureScorer
+from .recovery import respond as respond
+from .recovery import (
+    Conversation as Conversation,
+    RecoveryQuestion as RecoveryQuestion,
+    StoredResponse as StoredResponse,
+    run_conversation as run_conversation,
+)
+from .evaluation import (
+    Evaluation as Evaluation,
+    FinalOutcome as FinalOutcome,
+    evaluate_conversation as evaluate_conversation,
+    idealized_comparison as idealized_comparison,
+)
 from .models import (
     ASREvidence as ASREvidence,
     ASRHypothesis as ASRHypothesis,
@@ -23,5 +36,6 @@ from .models import (
     Policy as Policy,
     Reason as Reason,
     RecoveryState as RecoveryState,
+    ResponseKind as ResponseKind,
     SlotDefinition as SlotDefinition,
 )

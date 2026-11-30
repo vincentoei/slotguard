@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 from . import (
-    ASREvidence, ASRHypothesis, DateFixtureScorer, DigitStringFixtureScorer, FixtureScorer, IllustrativeCosts,
-    InterpretationContext, Policy, RecoveryState, SlotDefinition, decide,
+    ASREvidence, ASRHypothesis, Action, AmountCandidate, DateFixtureScorer, DigitStringFixtureScorer,
+    FixtureScorer, IllustrativeCosts, InterpretationContext, Policy, RecoveryQuestion, RecoveryState,
+    SlotDefinition, StoredResponse, decide, evaluate_conversation, idealized_comparison, run_conversation,
 )
 
 
@@ -18,6 +19,7 @@ class _Example:
     context: InterpretationContext
     state: RecoveryState
     score_fixture: FixtureScorer | DateFixtureScorer | DigitStringFixtureScorer | None
+    responses: tuple[StoredResponse, ...] | None = None
 
 
 def _object(
@@ -62,12 +64,53 @@ def _hypothesis(value: object) -> ASRHypothesis:
     return ASRHypothesis(_string(fields["transcript"]), _string(fields["source"]))
 
 
-def _load_example(path: Path) -> _Example:
+def _evidence(value: object) -> ASREvidence:
+    fields = _object(value, ("primary",), ("alternatives",))
+    return ASREvidence(
+        _hypothesis(fields["primary"]),
+        tuple(_hypothesis(item) for item in _list(fields.get("alternatives", []))),
+    )
+
+
+def _score_fixture(
+    value: object, definition: SlotDefinition,
+) -> FixtureScorer | DateFixtureScorer | DigitStringFixtureScorer | None:
+    if value is None:
+        return None
+    value_key = {
+        "amount": "candidate_rupiah", "date": "candidate_date", "digit_string": "candidate_digit_string",
+    }[definition.kind]
+    score = _object(value, ("kind", value_key, "probability", "fixture_id"))
+    if score["kind"] != "hand_set_fixture":
+        raise ValueError("Score kind must explicitly be hand_set_fixture")
+    probability = _number(score["probability"]) if score["probability"] is not None else None
+    fixture_id = _string(score["fixture_id"])
+    if definition.kind == "digit_string":
+        return DigitStringFixtureScorer(_string(score[value_key]), probability, fixture_id)
+    if definition.kind == "date":
+        return DateFixtureScorer(_string(score[value_key]), probability, fixture_id)
+    return FixtureScorer(_integer(score[value_key]), probability, fixture_id)
+
+
+def _response(value: object, slot: SlotDefinition) -> StoredResponse:
+    fields = _object(value, ("history", "evidence", "score_fixture"))
+    history = []
+    for item in _list(fields["history"]):
+        question = _object(item, ("action", "candidate_rupiah"))
+        history.append(RecoveryQuestion(
+            Action(_string(question["action"])),
+            _integer(question["candidate_rupiah"]) if question["candidate_rupiah"] is not None else None,
+        ))
+    return StoredResponse(tuple(history), _evidence(fields["evidence"]), _score_fixture(fields["score_fixture"], slot))
+
+
+def _load_example(path: Path) -> tuple[_Example, AmountCandidate | None]:
     payload: object = json.loads(path.read_text(encoding="utf-8"))
-    fields = _object(payload, ("schema_version", "evidence", "slot", "context", "state", "score_fixture"))
+    fields = _object(payload, ("schema_version", "evidence", "slot", "context", "state", "score_fixture"), (
+        "responses", "evaluation",
+    ))
     if _integer(fields["schema_version"]) != 1:
         raise ValueError("Only fixture schema_version 1 is supported")
-    evidence = _object(fields["evidence"], ("primary",), ("alternatives",))
     slot = _object(fields["slot"], ("name", "kind"), ("currency", "digit_count"))
     digit_count = _integer(slot["digit_count"]) if slot.get("digit_count") is not None else None
     if slot["kind"] == "amount" and slot.get("currency") == "IDR":
@@ -82,27 +125,22 @@ def _load_example(path: Path) -> _Example:
         "prior_utterances", "call_date", "timezone", "established_month", "established_year",
     ))
     state = _object(fields["state"], ("exchanges_used", "max_exchanges"))
-    scorer: FixtureScorer | DateFixtureScorer | DigitStringFixtureScorer | None = None
-    if fields["score_fixture"] is not None:
-        value_key = {
-            "amount": "candidate_rupiah", "date": "candidate_date", "digit_string": "candidate_digit_string",
-        }[definition.kind]
-        score = _object(fields["score_fixture"], ("kind", value_key, "probability", "fixture_id"))
-        if score["kind"] != "hand_set_fixture":
-            raise ValueError("Score kind must explicitly be hand_set_fixture")
-        probability = _number(score["probability"]) if score["probability"] is not None else None
-        fixture_id = _string(score["fixture_id"])
-        if definition.kind == "digit_string":
-            scorer = DigitStringFixtureScorer(_string(score[value_key]), probability, fixture_id)
-        elif definition.kind == "date":
-            scorer = DateFixtureScorer(_string(score[value_key]), probability, fixture_id)
-        else:
-            scorer = FixtureScorer(_integer(score[value_key]), probability, fixture_id)
+    responses = (
+        tuple(_response(item, definition) for item in _list(fields["responses"]))
+        if "responses" in fields else None
+    )
+    reference = None
+    if "evaluation" in fields:
+        evaluation = _object(fields["evaluation"], ("reference_rupiah",))
+        reference = AmountCandidate(_integer(evaluation["reference_rupiah"]))
+        if reference.rupiah < 0:
+            raise ValueError("Evaluation references must be nonnegative whole-rupiah amounts")
+        if responses is None:
+            raise ValueError("Evaluation requires a conversation fixture with responses")
+    if (responses is not None or reference is not None) and definition.kind != "amount":
+        raise ValueError("Conversation recovery currently supports payment-amount slots only")
     return _Example(
-        ASREvidence(
-            _hypothesis(evidence["primary"]),
-            tuple(_hypothesis(item) for item in _list(evidence.get("alternatives", []))),
-        ),
+        _evidence(fields["evidence"]),
         definition,
         InterpretationContext(
             _string(context["requested_slot"]),
@@ -113,25 +151,61 @@ def _load_example(path: Path) -> _Example:
             established_year=_integer(context["established_year"]) if context.get("established_year") is not None else None,
         ),
         RecoveryState(_integer(state["exchanges_used"]), _integer(state["max_exchanges"])),
-        scorer,
-    )
+        _score_fixture(fields["score_fixture"], definition), responses,
+    ), reference
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path, help="versioned stored-evidence JSON fixture")
     parser.add_argument("--policy", choices=["all", *Policy], default="all")
+    parser.add_argument("--recovery-mode", choices=["stored", "idealized", "both"], default="stored",
+                        help="conversation fixtures: stored response replay or perfect-recovery comparison")
     parser.add_argument("--miss-cost", type=float, default=10.0, help="illustrative wrong-acceptance penalty")
     parser.add_argument("--turn-cost", type=float, default=1.0, help="illustrative cost of one question")
     parser.add_argument("--unresolved-cost", type=float, default=5.0, help="illustrative unresolved penalty; logged only")
     parser.add_argument("--log", type=Path, help="also append identical JSONL records to this file")
     args = parser.parse_args()
     try:
-        example = _load_example(args.fixture)
+        example, reference = _load_example(args.fixture)
+        if args.recovery_mode != "stored" and (reference is None or example.responses is None):
+            raise ValueError("Idealized comparison requires responses and an evaluation reference")
         costs = IllustrativeCosts(args.miss_cost, args.turn_cost, args.unresolved_cost)
         policies: list[Policy] = list(Policy) if args.policy == "all" else [Policy(args.policy)]
         records = []
         for policy in policies:
+            if example.responses is not None:
+                if args.recovery_mode in ("stored", "both"):
+                    conversation = run_conversation(
+                        example.evidence, example.slot, example.context, example.state,
+                        responses=example.responses, scorer=example.score_fixture, policy=policy, costs=costs,
+                    )
+                    initial = conversation.decisions[0]
+                    initial_candidate = asdict(initial.candidate) if initial.candidate is not None else None
+                    record = {
+                        "schema_version": 1, "mode": "stored_response_fixture_replay",
+                        "notice": "Hand-written transcripts and hand-set scores; not real spoken recovery or calibrated ASR/Jev evidence.",
+                        "input": asdict(example), "initial_candidate": initial_candidate,
+                        "conversation": asdict(conversation), "decision": asdict(conversation.final),
+                        "evaluation": asdict(evaluate_conversation(conversation, reference)) if reference is not None else None,
+                    }
+                    records.append(json.dumps(record, ensure_ascii=False, allow_nan=False))
+                else:
+                    initial = decide(
+                        example.evidence, example.slot, example.context, example.state,
+                        scorer=example.score_fixture, policy=policy, costs=costs,
+                    )
+                    initial_candidate = asdict(initial.candidate) if initial.candidate is not None else None
+                if args.recovery_mode in ("idealized", "both"):
+                    assert reference is not None
+                    records.append(json.dumps({
+                        "schema_version": 1, "mode": "idealized_recovery_comparison",
+                        "notice": "Oracle assumption: perfect response understanding and correction capture; not real spoken recovery.",
+                        "policy": policy, "initial_candidate": initial_candidate,
+                        "initial_decision": asdict(initial),
+                        "evaluation": asdict(idealized_comparison(initial, reference)),
+                    }, ensure_ascii=False, allow_nan=False))
+                continue
             result = decide(
                 example.evidence, example.slot, example.context, example.state,
                 scorer=example.score_fixture, policy=policy, costs=costs,

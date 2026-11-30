@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "evidence": {
+    "primary": {
+      "transcript": "fifty thousand",
+      "source": "hand-written-primary-fixture-not-actual-ASR"
+    }
+  },
+  "slot": {
+    "name": "promised_payment_amount",
+    "kind": "amount",
+    "currency": "IDR"
+  },
+  "context": {
+    "requested_slot": "promised_payment_amount",
+    "prior_utterances": [
+      "Berapa yang akan Anda bayar?"
+    ]
+  },
+  "state": {
+    "exchanges_used": 0,
+    "max_exchanges": 2
+  },
+  "score_fixture": {
+    "kind": "hand_set_fixture",
+    "candidate_rupiah": 50000,
+    "probability": 0.8,
+    "fixture_id": "illustrative-uncertain-payment-v1"
+  },
+  "responses": [
+    {
+      "history": [
+        {
+          "action": "confirm",
+          "candidate_rupiah": 50000
+        }
+      ],
+      "evidence": {
+        "primary": {
+          "transcript": "No.",
+          "source": "hand-written-response-fixture-not-actual-ASR"
+        }
+      },
+      "score_fixture": null
+    },
+    {
+      "history": [
+        {
+          "action": "confirm",
+          "candidate_rupiah": 50000
+        },
+        {
+          "action": "clarify",
+          "candidate_rupiah": null
+        }
+      ],
+      "evidence": {
+        "primary": {
+          "transcript": "",
+          "source": "hand-written-response-fixture-not-actual-ASR"
+        }
+      },
+      "score_fixture": null
+    }
+  ],
+  "evaluation": {
+    "reference_rupiah": 50000
+  }
+}

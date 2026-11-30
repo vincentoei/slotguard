@@ -3,10 +3,12 @@
 An inspectable Python decision core for whole-rupiah amounts, calendar dates, and digit strings captured from stored
 ASR evidence. This implements [issue #2](https://github.com/vincentoei/slotguard/issues/2)
 and [issue #3](https://github.com/vincentoei/slotguard/issues/3), plus
-[issue #4](https://github.com/vincentoei/slotguard/issues/4),
+[issue #4](https://github.com/vincentoei/slotguard/issues/4) and
+[issue #5](https://github.com/vincentoei/slotguard/issues/5),
 not the complete v1 speech system. Included transcripts and scores are explicitly
 hand-written fixtures. There is no live ASR, calibrated correctness model, Jev
-integration, recovery-response interpretation, or bounded optimizer in this slice.
+integration or bounded optimizer in this slice. Payment-amount recovery replays
+stored response fixtures within two exchanges; these are not real spoken recovery.
 
 ## Fresh checkout
 
@@ -22,7 +24,7 @@ runtime and development dependencies, and `pyproject.toml` pins the build backen
 git clone https://github.com/vincentoei/slotguard.git
 cd slotguard
 # Check out the issue branch until it is merged:
-git switch feat/issue-4-digit-strings
+git switch feat/issue-5-bounded-recovery
 uv sync --locked
 uv run --locked --no-env-file slotguard examples/payment_uncertain.json
 uv run --locked --no-env-file pytest
@@ -61,7 +63,7 @@ pins must receive deliberate maintenance, including security updates.
 [CI](.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual
 dispatch. It installs the pinned uv and Python versions, installs locked
 development requirements, runs the full behavioral suite and strict typechecking,
-and checks all thirteen command examples against their documented outcomes. The
+and checks thirteen initial-decision examples plus three recovery examples against their documented outcomes. The
 smoke check also verifies that every policy keeps the initial captured value,
 score fixtures are labelled, and the appended JSONL log exactly matches stdout.
 Actions are pinned to immutable commits, and the workflow has read-only source
@@ -147,6 +149,67 @@ uv run --locked --no-env-file slotguard examples/appointment_reference_conflict.
 | `payment_reference_missing.json` (five of six digits) | absent | clarify | clarify | unresolved |
 | `appointment_reference_conflict.json` (two alternatives) | absent | clarify | clarify | unresolved |
 
+## Payment-amount recovery fixtures
+
+```bash
+uv run --locked --no-env-file slotguard examples/payment_recovery_corrected.json --recovery-mode both --log recovery.jsonl
+uv run --locked --no-env-file slotguard examples/payment_recovery_misunderstood.json --policy threshold
+uv run --locked --no-env-file slotguard examples/payment_recovery_unresolved.json
+```
+
+| Fixture | Threshold final outcome | Always-confirm final outcome | Never-confirm final outcome |
+|---|---|---|---|
+| `payment_recovery_corrected.json` | correctly accepted 50,000, 2 exchanges | correctly accepted 50,000, 2 exchanges | wrongly accepted initial 2,500,000, 0 exchanges |
+| `payment_recovery_misunderstood.json` | wrongly accepted 500,000, 1 exchange | unsupported second branch | correctly accepted initial 50,000, 0 exchanges |
+| `payment_recovery_unresolved.json` | unresolved, 2 exchanges | unresolved, 2 exchanges | correctly accepted initial 50,000, 0 exchanges |
+
+These transcripts and scores are hand-written software fixtures. In the misunderstood
+case, the reference is 50,000 but the recognized correction says 500,000, with an
+illustrative high score. Correct capture is not guaranteed by recognizing a correction.
+
+Schema version 1 optionally adds `responses` to drive a complete conversation.
+Each response contains `history`, `evidence` (the same primary/alternatives contract
+as the initial evidence), and a fresh `score_fixture` or `null`. For example:
+
+```json
+{
+  "history": [{"action": "confirm", "candidate_rupiah": 2500000}],
+  "evidence": {
+    "primary": {"transcript": "no fifty thousand", "source": "hand-written-response-fixture"}
+  },
+  "score_fixture": null
+}
+```
+
+`history` lists every question from the beginning of this replay through the question
+being answered. Confirmation keys include the exact checked amount; clarification
+keys use `{"action": "clarify", "candidate_rupiah": null}`. The first matching reply
+determines the subsequent path; second replies require the complete matching path.
+Duplicate paths fail. Keys assume fixed question wording per action, within this
+fixture's initial evidence/context. They do not establish empirical coverage of
+arbitrary prompts, speakers, or recordings. Missing branches remain explicitly
+unsupported; they are never filled by a generic yes or treated as caller nonresponse.
+An explicit empty transcript is silence and consumes its reserved exchange.
+
+An optional top-level `"evaluation": {"reference_rupiah": 50000}` supplies a label
+only to evaluation. Runtime scorers, response handling, and policies never receive
+it. Without a reference, the conversation still runs and `evaluation` is `null`.
+With one, records include `correctly_accepted`, `wrongly_accepted`, or `unresolved`,
+the accepted value, initial silent-error diagnostic, total reserved exchanges,
+and illustrative final cost (wrong acceptance + exchanges + unresolved penalties).
+Missing branches instead report `unsupported_branch` with no final cost. Their
+reserved-question count includes the unanswered question and is not measured speech.
+The conversation log retains every candidate, estimate, action, response evidence,
+response interpretation, and state. `decision` is the final runtime decision;
+an unsupported replay may leave a pending question there, never an accepted value.
+
+`--recovery-mode stored` is the default. `idealized` produces only the explicitly
+labelled oracle comparison; `both` emits separate stored and idealized records per
+policy. The comparison assumes a perfect reply to the first recovery question and
+perfect capture of any correction, using the evaluation reference. It preserves
+direct acceptance errors and zero-budget unresolved outcomes. These assumptions
+are not evidence of real spoken recovery, ASR performance, or calibration.
+
 ## Public Python interface
 
 ```python
@@ -173,7 +236,7 @@ assert decision.action == "confirm"
 
 Inputs and outputs are immutable dataclasses. `Decision` contains `candidate`,
 `estimate` (possibly absent), `action`, structured `reasons`, updated `state`,
-`policy`, and `costs`. `CorrectnessEstimate.probability` may itself be absent;
+`policy`, `costs`, and optional `response_kind`. `CorrectnessEstimate.probability` may itself be absent;
 absence never becomes zero or a made-up probability. `ReliabilityScorer` is the
 public protocol for supplying an estimate separately from action selection.
 `FixtureScorer` binds a hand-set score to one normalized value and rejects a
@@ -208,7 +271,7 @@ business-preferred answers and evaluator reference values. Business validation
 and execution belong to the host: a faithfully captured 50,000 IDR promise may
 be accepted even if a host requires 500,000 IDR. The core has no balance or
 preferred-answer input. The command rejects unknown fixture fields, including
-business and reference fields.
+business fields and reference fields outside the evaluation-only section.
 
 This function chooses one action for the supplied evidence. A confirmation or
 clarification reserves one exchange in the returned state; it does not simulate
@@ -218,6 +281,51 @@ Questions are unavailable once the budget is exhausted. A candidate retained in
 an unresolved decision is for inspection; only `accept` authorizes downstream
 use. The command logs the input state, initial candidate, and complete decision;
 library callers own their logging and conversation history.
+
+For payment amounts, pass the outstanding `Decision`, response `ASREvidence`, slot,
+and context to `respond(question, response, slot, context, scorer=...)`. A clear
+affirmation accepts the exact checked value, including on the last allowed reply.
+A correction extracts a replacement and evaluates it using the response's scorer;
+an initial value's score is never reused automatically. Scorers receive the original
+response evidence, including correction wording and alternatives. Rejection discards
+the old value and re-asks if an exchange remains. Silence or unclear replies retry
+the outstanding question if possible. Exhaustion ends unresolved, without a third
+question. Responses to terminal decisions are rejected. Always-confirm applies the
+same rules and needs affirmation of replacement values; never-confirm ends at the
+initial usable value or unresolved slot without recovery.
+
+`run_conversation(...)` composes `decide` and `respond` using `StoredResponse` paths
+made of `RecoveryQuestion` keys. It returns a `Conversation` with `decisions`, used
+response evidence, `supported`, and a `final` decision property. All paths share
+the same `RecoveryState`; questions reserve exchanges, replies do not charge them
+again. `evaluate_conversation(conversation, reference)` labels observed outcomes;
+`idealized_comparison(initial_decision, reference)` is the separate oracle baseline.
+These recovery APIs currently support amount slots only.
+
+### Frozen recovery-response grammar
+
+The conservative response grammar normalizes case, whitespace, and final sentence
+punctuation. Exact affirmations are `yes`, `yeah`, `yes correct`, `yes that's right`,
+`correct`, `that's right`, `ya`, `iya`, `benar`, `betul`, `ya benar`, `iya benar`,
+and `ya betul`. Exact rejections are `no`, `no that's wrong`, `that's wrong`,
+`incorrect`, `tidak`, `bukan`, and `salah`. Affirmation is meaningful only for a
+confirmation with a checked value; a yes to clarification does not supply an amount.
+
+Bare supported amounts are replacement values. Supported correction prefixes are
+`no`, `tidak`, `bukan`, `yes`, `ya`, `iya`, `actually`, `sebenarnya`, `maksud saya`,
+and `I mean`, followed by spaces or commas and a replacement expression. Explicit
+corrections take precedence over affirmative wording. One self-correction is supported:
+`A I mean B`, `A maksud saya B`, `A eh B`, `not A but B`, or `bukan A tapi B`;
+A must itself be a supported amount and B is normalized independently. Unsupported
+replacement expressions require clarification rather than reviving the old value.
+Other speech remains unclear. The response grammar has a 256-character limit.
+
+Primary yes/no responses require agreement from every supplied alternative
+recognition; contradictory or unclassified alternatives make the reply unclear.
+Explicit primary corrections remain corrections even when an alternative says yes.
+Alternatives never silently replace the primary amount. This declared grammar and
+hand-set scores cannot detect a correction whose ASR evidence falsely says only yes;
+tests report that resulting wrong acceptance as a final capture error.
 
 ## Frozen amount grammar for this slice
 
@@ -374,9 +482,10 @@ correctness estimate.
 
 `IllustrativeCosts` defaults to `miss=10`, `recovery_turn=1`, `unresolved=5`.
 Costs are configurable relative assumptions, not measured financial losses.
-The unresolved penalty is carried in decisions/logs for inspection; it does not
-affect the threshold rule. This ticket does not compute complete recovery outcome
-costs or empirically validate the idealized threshold assumption.
+The unresolved penalty does not affect the threshold rule. Recovery evaluation
+uses it to compute final outcome costs alongside wrong acceptance and every
+reserved exchange. These fixture costs do not empirically validate the idealized
+threshold assumption.
 
 ## Verification
 
@@ -412,8 +521,19 @@ Issue #4 acceptance evidence:
 | Explicit clarification/unsupported reasons for unusable speech or slot mismatch | `tests/test_digit_string_core.py::test_unusable_identifiers_obey_shared_clarification_and_budget_rules`, `tests/test_digit_string_cli.py::test_command_surfaces_unsupported_and_exhausted_captures` |
 | Focused normalizer and public-core coverage of groups, zeros/prefixes, missing/conflicting digits, and policies | `tests/test_digit_strings.py`, `tests/test_digit_string_core.py`; all thirteen fixtures run through all policies in `scripts/smoke_examples.py` with exact stdout/log equality |
 
+Issue #5 evidence:
+
+| Acceptance criterion | Evidence |
+|---|---|
+| Complete conversations through public core and command with shared state | `tests/test_recovery_core.py::test_complete_replay_matches_response_to_the_exact_question_history`; `tests/test_recovery_cli.py::test_command_replays_complete_conversations_and_logs_evaluation_only_references` verifies state sequence 1, 2, 2 and identical stdout/logs |
+| Affirmation, replacement reassessment, bounded rejection/re-ask | Public-core tests cover exact checked values, seven correction/self-correction forms, fresh replacement scores, and rejection followed by a resolving final re-ask |
+| Silence, unclear and contradictory recognitions; preserve corrections | Parameterized response-class tests under threshold and always-confirm; explicit primary correction with generic yes alternative; unusable replacements clear the old candidate |
+| Two-exchange limit and valid final replies | Public-core tests cover final affirmation, final scored correction, exhausted uncertain corrections, silence/rejection/unclear final replies, and shared clarification/confirmation budget |
+| Final outcomes, evaluation-only labels, initial silent errors and turns | `tests/test_recovery_evaluation.py` checks correct/wrong/unresolved/unsupported outcomes and independent literal costs; CLI tests show changing references changes evaluation without changing runtime conversation |
+| Idealized comparison and misunderstood-correction evidence | Separate labelled `--recovery-mode idealized`/`both`; tests show a correction captured as another amount or only yes can yield wrong acceptance; three recovery fixtures produce 9 stored outcomes and 9 idealized comparisons in the smoke script |
+
 The example matrices above are end-to-end command smoke checks. They demonstrate
 deterministic fixture replay, not ASR accuracy, calibration, Jev integration,
 spoken-recovery success, or population-level reliability. Those remain outside
-issues #2, #3, and #4 and are unverified by this slice. This grammar's deterministic
+issues #2 through #5 and are unverified by this slice. This grammar's deterministic
 examples do not establish accuracy on held-out human transcripts.
