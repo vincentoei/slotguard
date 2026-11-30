@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "tanggal lima besok", "source": "typed-transcript-fixture-not-actual-ASR"}},
+  "slot": {"name": "payment_date", "kind": "date"},
+  "context": {"requested_slot": "payment_date", "call_date": "2026-11-04", "timezone": "Asia/Jakarta"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": {"kind": "hand_set_fixture", "candidate_date": "2026-11-05", "probability": 0.99, "fixture_id": "illustrative-payment-date-v1"}
+}

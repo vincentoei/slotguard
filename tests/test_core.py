@@ -4,6 +4,7 @@ from slotguard import (
     ASREvidence,
     ASRHypothesis,
     Action,
+    AmountCandidate,
     FixtureScorer,
     IllustrativeCosts,
     InterpretationContext,
@@ -25,7 +26,7 @@ def test_correct_payment_amount_is_accepted_with_inspectable_fixture_score() -> 
         policy=Policy.THRESHOLD,
     )
 
-    assert result.candidate is not None
+    assert isinstance(result.candidate, AmountCandidate)
     assert result.candidate.rupiah == 2_500_000
     assert result.estimate is not None
     assert result.estimate.probability == 0.99
@@ -121,7 +122,7 @@ def test_disagreement_including_leading_magnitude_never_replaces_primary_candida
         scorer=FixtureScorer(initial_rupiah, 0.99, "shared-primary-fixture"), policy=policy,
     )
 
-    assert result.candidate is not None
+    assert isinstance(result.candidate, AmountCandidate)
     assert result.candidate.rupiah == initial_rupiah
     expected_action = Action.CONFIRM if policy is Policy.ALWAYS_CONFIRM else Action.ACCEPT
     assert result.action is expected_action
@@ -147,7 +148,7 @@ def test_faithful_partial_payment_is_independent_of_host_business_validity() -> 
         scorer=FixtureScorer(50_000, 0.99, "faithful-partial-payment"),
     )
 
-    assert result.candidate is not None
+    assert isinstance(result.candidate, AmountCandidate)
     assert result.candidate.rupiah == 50_000 < outstanding_balance_in_host
     assert result.action is Action.ACCEPT
 
@@ -172,7 +173,7 @@ def test_exhausted_budget_does_not_block_otherwise_confident_acceptance() -> Non
         RecoveryState(exchanges_used=2), scorer=FixtureScorer(0, 1.0, "zero-is-usable"),
     )
 
-    assert result.candidate is not None
+    assert isinstance(result.candidate, AmountCandidate)
     assert result.candidate.rupiah == 0
     assert result.action is Action.ACCEPT
     assert result.state.exchanges_used == 2

@@ -5,8 +5,9 @@ from decimal import Decimal
 from typing import Protocol
 
 from .amounts import normalize_amount
+from .dates import normalize_date
 from .models import (
-    ASREvidence, Action, AmountCandidate, CorrectnessEstimate, Decision,
+    ASREvidence, Action, AmountCandidate, CorrectnessEstimate, DateCandidate, Decision,
     IllustrativeCosts, InterpretationContext, Policy, Reason, RecoveryState,
     SlotDefinition,
 )
@@ -15,7 +16,7 @@ from .models import (
 class ReliabilityScorer(Protocol):
     def estimate(
         self, evidence: ASREvidence, slot: SlotDefinition,
-        context: InterpretationContext, candidate: AmountCandidate,
+        context: InterpretationContext, candidate: AmountCandidate | DateCandidate,
     ) -> CorrectnessEstimate: ...
 
 
@@ -32,9 +33,30 @@ class FixtureScorer:
 
     def estimate(
         self, evidence: ASREvidence, slot: SlotDefinition,
-        context: InterpretationContext, candidate: AmountCandidate,
+        context: InterpretationContext, candidate: AmountCandidate | DateCandidate,
     ) -> CorrectnessEstimate:
-        if candidate.rupiah != self.candidate_rupiah:
+        if not isinstance(candidate, AmountCandidate) or candidate.rupiah != self.candidate_rupiah:
+            raise ValueError("Score fixture does not describe the primary candidate")
+        return CorrectnessEstimate(self.probability, self.fixture_id, is_fixture=True)
+
+
+@dataclass(frozen=True)
+class DateFixtureScorer:
+    """A hand-set score bound to one calendar date; never a calibrated score."""
+
+    candidate_date: str
+    probability: float | None
+    fixture_id: str
+
+    def __post_init__(self) -> None:
+        DateCandidate(self.candidate_date)
+        CorrectnessEstimate(self.probability, self.fixture_id, is_fixture=True)
+
+    def estimate(
+        self, evidence: ASREvidence, slot: SlotDefinition,
+        context: InterpretationContext, candidate: AmountCandidate | DateCandidate,
+    ) -> CorrectnessEstimate:
+        if not isinstance(candidate, DateCandidate) or candidate.iso_date != self.candidate_date:
             raise ValueError("Score fixture does not describe the primary candidate")
         return CorrectnessEstimate(self.probability, self.fixture_id, is_fixture=True)
 
@@ -51,7 +73,10 @@ def decide(
 ) -> Decision:
     if context.requested_slot != slot.name:
         raise ValueError("Interpretation context must identify the requested slot")
-    normalized = normalize_amount(evidence.primary.transcript)
+    normalized = (
+        normalize_date(evidence.primary.transcript, context)
+        if slot.kind == "date" else normalize_amount(evidence.primary.transcript)
+    )
     candidate = normalized.candidate
     estimate = (
         scorer.estimate(evidence, slot, context, candidate)

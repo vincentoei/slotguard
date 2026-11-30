@@ -9,17 +9,21 @@ from typing import Any
 
 
 def main() -> None:
-    examples: dict[str, tuple[int | None, list[str]]] = {
-        "payment_uncertain": (2_500_000, ["confirm", "confirm", "accept"]),
-        "payment_clear": (50_000, ["accept", "confirm", "accept"]),
+    examples: dict[str, tuple[dict[str, int | str] | None, list[str]]] = {
+        "payment_uncertain": ({"rupiah": 2_500_000}, ["confirm", "confirm", "accept"]),
+        "payment_clear": ({"rupiah": 50_000}, ["accept", "confirm", "accept"]),
         "payment_fractional": (None, ["clarify", "clarify", "unresolved"]),
         "payment_exhausted": (None, ["unresolved", "unresolved", "unresolved"]),
+        "payment_date": ({"iso_date": "2026-11-05"}, ["accept", "confirm", "accept"]),
+        "delivery_date": ({"iso_date": "2027-03-15"}, ["confirm", "confirm", "accept"]),
+        "appointment_date": ({"iso_date": "2027-03-15"}, ["confirm", "confirm", "accept"]),
+        "payment_date_conflict": (None, ["clarify", "clarify", "unresolved"]),
     }
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="slotguard-smoke-") as directory:
         log = Path(directory) / "decisions.jsonl"
         stdout = ""
-        for name, (rupiah, actions) in examples.items():
+        for name, (candidate, actions) in examples.items():
             result = subprocess.run(
                 [sys.executable, "-m", "slotguard", str(root / "examples" / f"{name}.json"), "--log", str(log)],
                 check=True, capture_output=True, text=True,
@@ -29,7 +33,6 @@ def main() -> None:
                 raise AssertionError(f"{name}: expected one decision per policy")
             if [record["decision"]["action"] for record in records] != actions:
                 raise AssertionError(f"{name}: decisions differ from the documented outcomes")
-            candidate = {"rupiah": rupiah} if rupiah is not None else None
             for record in records:
                 if record["initial_candidate"] != candidate or record["decision"]["candidate"] != candidate:
                     raise AssertionError(f"{name}: primary captured value changed")
@@ -40,7 +43,7 @@ def main() -> None:
             print(f"{name}: {', '.join(actions)}")
         if log.read_text(encoding="utf-8") != stdout:
             raise AssertionError("Appended JSONL log differs from command stdout")
-        print("Verified 12 decisions and exact stdout/log equality.")
+        print(f"Verified {len(examples) * 3} decisions and exact stdout/log equality.")
 
 
 if __name__ == "__main__":
