@@ -18,6 +18,11 @@ def main() -> None:
         "delivery_date": ({"iso_date": "2027-03-15"}, ["confirm", "confirm", "accept"]),
         "appointment_date": ({"iso_date": "2027-03-15"}, ["confirm", "confirm", "accept"]),
         "payment_date_conflict": (None, ["clarify", "clarify", "unresolved"]),
+        "payment_reference": ({"value": "001234"}, ["accept", "confirm", "accept"]),
+        "delivery_phone": ({"value": "+62001234"}, ["confirm", "confirm", "accept"]),
+        "appointment_reference": ({"value": "001234"}, ["confirm", "confirm", "accept"]),
+        "payment_reference_missing": (None, ["clarify", "clarify", "unresolved"]),
+        "appointment_reference_conflict": (None, ["clarify", "clarify", "unresolved"]),
     }
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="slotguard-smoke-") as directory:

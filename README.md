@@ -1,8 +1,9 @@
 # SlotGuard
 
-An inspectable Python decision core for whole-rupiah amounts and calendar dates captured from stored
+An inspectable Python decision core for whole-rupiah amounts, calendar dates, and digit strings captured from stored
 ASR evidence. This implements [issue #2](https://github.com/vincentoei/slotguard/issues/2)
-and [issue #3](https://github.com/vincentoei/slotguard/issues/3),
+and [issue #3](https://github.com/vincentoei/slotguard/issues/3), plus
+[issue #4](https://github.com/vincentoei/slotguard/issues/4),
 not the complete v1 speech system. Included transcripts and scores are explicitly
 hand-written fixtures. There is no live ASR, calibrated correctness model, Jev
 integration, recovery-response interpretation, or bounded optimizer in this slice.
@@ -21,7 +22,7 @@ runtime and development dependencies, and `pyproject.toml` pins the build backen
 git clone https://github.com/vincentoei/slotguard.git
 cd slotguard
 # Check out the issue branch until it is merged:
-git switch feat/issue-3-date-normalization
+git switch feat/issue-4-digit-strings
 uv sync --locked
 uv run --locked --no-env-file slotguard examples/payment_uncertain.json
 uv run --locked --no-env-file pytest
@@ -60,7 +61,7 @@ pins must receive deliberate maintenance, including security updates.
 [CI](.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual
 dispatch. It installs the pinned uv and Python versions, installs locked
 development requirements, runs the full behavioral suite and strict typechecking,
-and checks all eight command examples against their documented outcomes. The
+and checks all thirteen command examples against their documented outcomes. The
 smoke check also verifies that every policy keeps the initial captured value,
 score fixtures are labelled, and the appended JSONL log exactly matches stdout.
 Actions are pinned to immutable commits, and the workflow has read-only source
@@ -68,9 +69,10 @@ permissions. No dotenv file or paid inference is required.
 
 CI also builds a wheel, installs it with runtime dependencies in a separate
 environment, and runs `scripts/check_installed_consumer.py` with system timezone
-lookup disabled. This checks a custom scorer against both candidate types,
+lookup disabled. This checks a custom scorer against all three candidate types,
 conversion of a UTC call timestamp to Jakarta's local date, all three date
-contexts and policies, clarification cases, and exact core/CLI/log agreement.
+contexts and policies, fictional identifiers in all three scenarios, clarification
+cases, and exact core/CLI/log agreement.
 Strict mypy includes this consumer's implementation of `ReliabilityScorer`.
 
 To reproduce this installed-package check on Linux:
@@ -83,7 +85,7 @@ uv pip install --python "$consumer_dir/venv/bin/python" dist/*.whl
 PYTHONTZPATH="" "$consumer_dir/venv/bin/python" -I scripts/check_installed_consumer.py
 ```
 
-Expected: 27 installed date decisions and the amount consumer contract pass.
+Expected: 42 installed date/digit-string decisions and the amount consumer contract pass.
 `PYTHONTZPATH=""` exercises packaged timezone data; the library does not change
 the host application's timezone search path.
 
@@ -126,6 +128,25 @@ uv run --locked --no-env-file slotguard examples/payment_date_conflict.json
 | `appointment_date.json` (no score) | 2027-03-15 | confirm | confirm | accept |
 | `payment_date_conflict.json` (November 14 call) | absent | clarify | clarify | unresolved |
 
+Fictional digit-string fixtures use the same command. These short sequences are
+demonstration identifiers, not claims of valid or reachable phone/account numbers:
+
+```bash
+uv run --locked --no-env-file slotguard examples/payment_reference.json
+uv run --locked --no-env-file slotguard examples/delivery_phone.json
+uv run --locked --no-env-file slotguard examples/appointment_reference.json
+uv run --locked --no-env-file slotguard examples/payment_reference_missing.json
+uv run --locked --no-env-file slotguard examples/appointment_reference_conflict.json
+```
+
+| Fixture | Exact candidate | Threshold | Always-confirm | Never-confirm |
+|---|---|---|---|---|
+| `payment_reference.json` (`p=0.99`) | `001234` | accept | confirm | accept |
+| `delivery_phone.json` (`p=0.8`) | `+62001234` | confirm | confirm | accept |
+| `appointment_reference.json` (no score) | `001234` | confirm | confirm | accept |
+| `payment_reference_missing.json` (five of six digits) | absent | clarify | clarify | unresolved |
+| `appointment_reference_conflict.json` (two alternatives) | absent | clarify | clarify | unresolved |
+
 ## Public Python interface
 
 ```python
@@ -162,10 +183,21 @@ For dates, use `SlotDefinition(name="appointment_date", kind="date")` and
 `DateFixtureScorer("2027-03-15", 0.99, "hand-set-date-v1")` when supplying a
 fixture score. A date candidate is `DateCandidate(iso_date="2027-03-15")`.
 Date slots have no currency. Existing amount slots still default to IDR.
-Both fixture scorers implement the shared `ReliabilityScorer` protocol, whose
-candidate argument now accepts `AmountCandidate | DateCandidate`.
-Custom scorers must accept both types and narrow with `isinstance` before reading
-`rupiah` or `iso_date`. The installed consumer script provides a typechecked
+For identifiers, use `SlotDefinition(name="account_reference", kind="digit_string",
+digit_count=6)`. The optional `digit_count` specifies the number of stated digits,
+excluding a leading `+`. It must be a positive integer and is allowed only for
+digit-string slots, which have no currency. Set it only when the conversation's
+slot definition establishes a count; it is not a business-preferred identifier.
+`DigitStringCandidate(value="001234")` stores the exact sequence as text.
+`DigitStringFixtureScorer("001234", 0.99, "hand-set-reference-v1")` binds a fixture
+score to that exact identity, including every zero and prefix.
+
+All three fixture scorers implement the shared `ReliabilityScorer` protocol, whose
+candidate argument accepts `AmountCandidate | DateCandidate | DigitStringCandidate`.
+Custom scorers must accept all three types and narrow with `isinstance` before reading
+`rupiah`, `iso_date`, or `value`. This extends the protocol's candidate union;
+existing custom scorers need the additional type in their method signature.
+The installed consumer script provides a typechecked
 example; its hand-set score remains a fixture rather than calibrated evidence.
 
 The primary transcript alone supplies the candidate. Alternative transcripts
@@ -219,7 +251,6 @@ alternatives joined by `or`/`atau`, negative amounts, malformed groupings,
 self-corrections, unsupported surrounding speech, and inputs longer than 256
 characters have no candidate. This is a declared grammar, not arbitrary language
 understanding. Unknown surrounding words are never dropped to salvage a number.
-Digit strings remain outside this slice.
 
 ## Frozen date grammar
 
@@ -280,6 +311,55 @@ optional context fields `call_date`, `timezone`, `established_month`, and
 `established_year`. Output candidates use `{"iso_date": "2027-03-15"}`; the other
 decision and logging fields retain their existing meanings.
 
+## Frozen digit-string grammar
+
+`normalize_digit_string(transcript, slot)` requires a `digit_string` slot and
+returns `NormalizedDigitString`: a text candidate or an explicit reason with no
+candidate. It consumes the entire expression and limits input to 256 characters.
+Supported forms are:
+
+- Indonesian `nol`/`kosong`, `satu` through `sembilan`; English `zero`, `one`
+  through `nine`. Languages may switch between complete digits or groups.
+- Spoken two-digit groups 10–99: Indonesian `sepuluh`, `sebelas`, `dua belas`
+  through `sembilan belas`, and `dua puluh` through `sembilan puluh sembilan`;
+  English `ten` through `nineteen`, and `twenty` through `ninety nine`.
+  Groups use the longest matching phrase: `twenty one` means `21`;
+  `twenty, one` means `201`. A comma explicitly ends a group. Each spoken group
+  uses one language; code-switching is supported between groups.
+- ASCII digit runs, retained verbatim and concatenated: `00 12 34` and
+  `00-12-34` both yield `001234`. Spaces and single hyphens separate tokens;
+  English `thirty-four` also works. Commas separate groups. Case, whitespace,
+  and one terminal period are normalized; ellipses and question marks are unsupported.
+- One leading literal `+` or spoken `plus`, preserved as `+`. For example,
+  `plus sixty two zero zero twelve thirty four` yields `+62001234`.
+  `0062 001234` yields `0062001234`; `+62 0812` yields `+620812`.
+  No country-code conversion, trunk-zero removal, padding, or digit repair occurs.
+- One explicit full-value self-correction: `A eh B`, `A maksud saya B`,
+  `A, no, B`, or `bukan A tapi B`. A must parse as a digit sequence; B supplies
+  the complete replacement and must satisfy the slot's digit count. No suffix
+  replacement or inheritance from A occurs. Repeated corrections are unsupported.
+
+Both `nol nol satu dua tiga empat` and `zero zero twelve thirty four` yield
+`001234`. Zero alone is usable. `digit_count` mismatches return
+`digit_count_mismatch`, without truncating, padding, or choosing another group
+interpretation to fit. Without a declared count, a shorter supported sequence is
+kept as stated; completeness cannot be inferred from phone/reference conventions.
+
+Empty speech returns `missing_digit_string`; alternatives joined by `or`/`atau`
+return `ambiguous_digit_string`. Missing-digit wording, unknown surrounding speech,
+alphabetic prefixes (`BK-001234`), optional trunk notation (`+62 (0)812`), `oh`,
+`double`/`triple`, hundreds/thousands, decimals, slash separators, malformed or
+embedded prefixes, and other forms return `unsupported_expression`. No partial
+sequence is salvaged. Supported success returns `digit_string_normalized`.
+The shared policies clarify unusable forms within budget; never-confirm leaves
+them unresolved. An ASR alternative or prior utterance never fills in missing digits.
+
+Fixture schema version 1 accepts `kind: "digit_string"`, no currency, optional
+`digit_count`, and score key `candidate_digit_string` containing a JSON **string**.
+Numeric identifier fixture values are rejected, rather than converted to strings. Output
+candidates use `{"value": "001234"}`. The decision, reasons, state, scoring
+provenance, and JSONL logging contract retain their existing meanings.
+
 ## Policy semantics
 
 Threshold confirms when `(1 - p) * miss > recovery_turn`; equality accepts.
@@ -322,8 +402,18 @@ Issue #3 acceptance evidence:
 | Missing/contradictory context clarifies; time excluded | `tests/test_date_core.py::test_unusable_dates_share_clarification_and_unresolved_rules`, `tests/test_date_cli.py::test_command_clarifies_incomplete_or_invalid_calendar_context` |
 | Grammar, self-corrections, and business-validity separation | `tests/test_dates.py`, `tests/test_date_core.py::test_clear_self_correction_keeps_the_final_stated_value_across_policies`, `test_past_stated_date_is_independent_of_business_booking_rules`; existing amount checks remain in place |
 
-The example matrix above is an end-to-end command smoke check. It demonstrates
+Issue #4 acceptance evidence:
+
+| Criterion | Behavioral evidence |
+|---|---|
+| Fictional contact-phone, account/reference, and booking/reference through core and command | `tests/test_digit_string_core.py::test_fictional_identifiers_flow_through_the_public_core`, `tests/test_digit_string_cli.py::test_command_replays_fictional_digit_strings_and_exact_jsonl_logs`; installed consumer checks all three scenarios |
+| Declared Indonesian/English digit and grouped grammar; preserve `001234` and prefixes | `tests/test_digit_strings.py::test_digit_by_digit_capture_preserves_every_leading_zero`, `test_declared_groups_and_prefixes_preserve_stated_identity`, `test_digit_count_excludes_plus_but_counts_every_stated_zero` |
+| No numeric coercion, prefix conversion, omitted-digit guessing, or business repair | `tests/test_digit_string_core.py::test_policies_share_the_exact_primary_identifier_without_prefix_repair`, `test_scores_cannot_rebind_the_exact_identifier`, `tests/test_digit_string_cli.py::test_command_rejects_coercion_and_business_or_reference_inputs`, `tests/test_digit_strings.py::test_unusable_speech_is_never_salvaged_or_padded` |
+| Explicit clarification/unsupported reasons for unusable speech or slot mismatch | `tests/test_digit_string_core.py::test_unusable_identifiers_obey_shared_clarification_and_budget_rules`, `tests/test_digit_string_cli.py::test_command_surfaces_unsupported_and_exhausted_captures` |
+| Focused normalizer and public-core coverage of groups, zeros/prefixes, missing/conflicting digits, and policies | `tests/test_digit_strings.py`, `tests/test_digit_string_core.py`; all thirteen fixtures run through all policies in `scripts/smoke_examples.py` with exact stdout/log equality |
+
+The example matrices above are end-to-end command smoke checks. They demonstrate
 deterministic fixture replay, not ASR accuracy, calibration, Jev integration,
 spoken-recovery success, or population-level reliability. Those remain outside
-issues #2 and #3 and are unverified by this slice. This grammar's deterministic
+issues #2, #3, and #4 and are unverified by this slice. This grammar's deterministic
 examples do not establish accuracy on held-out human transcripts.

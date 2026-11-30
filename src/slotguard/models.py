@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from math import isfinite
+import re
 from typing import Literal
 
 
@@ -21,6 +22,10 @@ class Policy(StrEnum):
 
 
 class Reason(StrEnum):
+    DIGIT_STRING_NORMALIZED = "digit_string_normalized"
+    MISSING_DIGIT_STRING = "missing_digit_string"
+    AMBIGUOUS_DIGIT_STRING = "ambiguous_digit_string"
+    DIGIT_COUNT_MISMATCH = "digit_count_mismatch"
     DATE_NORMALIZED = "date_normalized"
     MISSING_DATE = "missing_date"
     MISSING_DATE_CONTEXT = "missing_date_context"
@@ -58,17 +63,22 @@ class ASREvidence:
 @dataclass(frozen=True)
 class SlotDefinition:
     name: str = "promised_payment_amount"
-    kind: Literal["amount", "date"] = "amount"
+    kind: Literal["amount", "date", "digit_string"] = "amount"
     currency: Literal["IDR"] | None = None
+    digit_count: int | None = None
 
     def __post_init__(self) -> None:
         if self.kind == "amount" and self.currency is None:
             object.__setattr__(self, "currency", "IDR")
-        if self.kind not in ("amount", "date") or (
+        if self.kind not in ("amount", "date", "digit_string") or (
             self.kind == "amount" and self.currency != "IDR"
-            or self.kind == "date" and self.currency is not None
+            or self.kind != "amount" and self.currency is not None
         ):
-            raise ValueError("Supported slots are whole-rupiah amounts or calendar dates without currency")
+            raise ValueError("Supported slots are IDR amounts, calendar dates or digit strings without currency")
+        if self.digit_count is not None and (
+            self.kind != "digit_string" or type(self.digit_count) is not int or self.digit_count < 1
+        ):
+            raise ValueError("digit_count must be a positive integer on a digit_string slot")
 
 
 @dataclass(frozen=True)
@@ -104,6 +114,21 @@ class DateCandidate:
 @dataclass(frozen=True)
 class NormalizedDate:
     candidate: DateCandidate | None
+    reason: Reason
+
+
+@dataclass(frozen=True)
+class DigitStringCandidate:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or not re.fullmatch(r"\+?[0-9]+", self.value):
+            raise ValueError("A digit-string candidate must contain ASCII digits and an optional leading +")
+
+
+@dataclass(frozen=True)
+class NormalizedDigitString:
+    candidate: DigitStringCandidate | None
     reason: Reason
 
 
@@ -151,7 +176,7 @@ class IllustrativeCosts:
 
 @dataclass(frozen=True)
 class Decision:
-    candidate: AmountCandidate | DateCandidate | None
+    candidate: AmountCandidate | DateCandidate | DigitStringCandidate | None
     estimate: CorrectnessEstimate | None
     action: Action
     reasons: tuple[Reason, ...]

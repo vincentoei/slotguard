@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": {"primary": {"transcript": "nol nol satu dua tiga", "source": "fictional-typed-fixture-not-actual-ASR"}},
+  "slot": {"name": "account_reference", "kind": "digit_string", "digit_count": 6},
+  "context": {"requested_slot": "account_reference"},
+  "state": {"exchanges_used": 0, "max_exchanges": 2},
+  "score_fixture": null
+}
