@@ -8,7 +8,10 @@ integration, recovery-response interpretation, or bounded optimizer in this slic
 
 ## Fresh checkout
 
-Requires Python 3.12+ and `uv` (verified with Python 3.12.3 and uv 0.11.14).
+Use uv **0.11.14**, enforced by `tool.uv.required-version` in `pyproject.toml`.
+The default development and CI interpreter is **Python 3.12.13**, pinned in
+`.python-version`; uv can download it automatically. The package accepts Python
+3.12+, but CI currently checks the pinned interpreter on Ubuntu 24.04.
 There are no third-party runtime dependencies. `uv.lock` pins every development
 dependency, and `pyproject.toml` pins the build backend.
 
@@ -21,11 +24,51 @@ uv sync --locked
 uv run --locked --no-env-file slotguard examples/payment_uncertain.json
 uv run --locked --no-env-file pytest
 uv run --locked --no-env-file mypy
+uv run --locked --no-env-file python scripts/smoke_examples.py
 ```
 
 These fixture commands require no `.env` file or API credentials. The
 `--no-env-file` flag overrides an inherited `UV_ENV_FILE` setting, which otherwise
 makes `uv` fail if the specified environment file does not exist.
+
+## Configuration and reproducibility
+
+`.venv/` is uv's managed Python environment. A `.env` file is a separate, optional
+file of runtime settings or secrets; uv does not require one for dependency
+management. Keep the fixture commands independent of it. If your shell globally
+sets `UV_ENV_FILE=.env`, remove that global setting or use the documented
+`--no-env-file` flag. Creating an empty `.env` only hides that inherited setting.
+
+When an integration needs configuration, add a committed `.env.example` with
+documented names and harmless placeholders, and keep real local values in the
+ignored `.env` file. Load it explicitly with `uv run --env-file .env ...` for that
+integration. CI should receive required secrets through GitHub Actions secrets
+and explicit step environment variables. The current fixture checks need none.
+Keep nonsecret experimental settings and model/configuration identities in
+versioned configuration files so results do not depend on a developer's `.env`.
+
+Commit `pyproject.toml`, `uv.lock`, and `.python-version` together when dependency
+or interpreter requirements change. Use `uv sync --locked` in fresh checkouts and
+CI so stale dependency metadata fails rather than silently updating the lock.
+Review Python, uv, dependency, and action updates through PRs with passing CI;
+pins must receive deliberate maintenance, including security updates.
+
+## Continuous integration
+
+[CI](.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual
+dispatch. It installs the pinned uv and Python versions, installs locked
+development requirements, runs the full behavioral suite and strict typechecking,
+and checks all four command examples against their documented outcomes. The
+smoke check also verifies that every policy keeps the initial captured value,
+score fixtures are labelled, and the appended JSONL log exactly matches stdout.
+Actions are pinned to immutable commits, and the workflow has read-only source
+permissions. No dotenv file or paid inference is required.
+
+The Python/uv pins and lockfile control the application environment; hosted runner
+images and external package availability can still change. A green run covers
+the declared fixture behavior on the CI platform, not live speech reliability.
+
+## Command examples
 
 The command prints one JSONL record per policy. To select a policy, change costs,
 or append identical records to a file:
