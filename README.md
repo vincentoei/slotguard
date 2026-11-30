@@ -113,10 +113,13 @@ Issue #6 acceptance evidence:
 | Honest score and recording labels; no later-deliverable claims | Persistent notice, per-score fixture provenance, explicit service/fallback status, and evidence limits above; no recordings or model execution claimed |
 | App smoke and public-boundary examples reuse the core | `python scripts/smoke_demo.py` builds the app, parses all 13 outputs, verifies selector targets and policy panels, and checks exact public-command equality; CI runs it alongside `scripts/smoke_examples.py` |
 
-The smoke run verifies generated HTML and core/command behavior. It does not
-verify browser layout, keyboard interaction, or assistive-technology behavior;
-those require a browser review. Pending final outcomes and actual speech/model
-performance remain unverified for the reasons above.
+The smoke run verifies generated HTML and core/command behavior. A separate
+Chromium review exercised all 13 selections at 320px, 390px, and 1280px widths,
+with no horizontal overflow after allowing inline filenames to wrap. Keyboard
+selection, expandable evidence, offline loading, and the JavaScript-disabled
+fallback also passed. This browser review is additional evidence, not a CI check.
+Other browser engines, assistive-technology behavior, pending final outcomes, and
+actual speech/model performance remain unverified.
 
 ## Configuration and reproducibility
 
