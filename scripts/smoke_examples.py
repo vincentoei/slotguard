@@ -49,6 +49,33 @@ def main() -> None:
         if log.read_text(encoding="utf-8") != stdout:
             raise AssertionError("Appended JSONL log differs from command stdout")
         print(f"Verified {len(examples) * 3} decisions and exact stdout/log equality.")
+        recovery_examples = {
+            "payment_recovery_corrected": ["correctly_accepted", "correctly_accepted", "wrongly_accepted"],
+            "payment_recovery_misunderstood": ["wrongly_accepted", "unsupported_branch", "correctly_accepted"],
+            "payment_recovery_unresolved": ["unresolved", "unresolved", "correctly_accepted"],
+        }
+        recovery_stdout = ""
+        recovery_log = Path(directory) / "recovery.jsonl"
+        for name, outcomes in recovery_examples.items():
+            result = subprocess.run(
+                [sys.executable, "-m", "slotguard", str(root / "examples" / f"{name}.json"),
+                 "--recovery-mode", "both", "--log", str(recovery_log)],
+                check=True, capture_output=True, text=True,
+            )
+            records = [json.loads(line) for line in result.stdout.splitlines()]
+            stored, idealized = records[::2], records[1::2]
+            if [record["evaluation"]["final_outcome"] for record in stored] != outcomes:
+                raise AssertionError(f"{name}: unexpected recovery outcomes")
+            for record in stored:
+                if record["decision"]["state"]["exchanges_used"] > 2:
+                    raise AssertionError(f"{name}: exceeded recovery budget")
+            if any(record["mode"] != "idealized_recovery_comparison" for record in idealized):
+                raise AssertionError(f"{name}: missing idealized labels")
+            recovery_stdout += result.stdout
+            print(f"{name}: {', '.join(outcomes)}")
+        if recovery_log.read_text(encoding="utf-8") != recovery_stdout:
+            raise AssertionError("Recovery JSONL log differs from command stdout")
+        print("Verified 9 stored recovery outcomes and 9 labelled idealized comparisons.")
 
 
 if __name__ == "__main__":

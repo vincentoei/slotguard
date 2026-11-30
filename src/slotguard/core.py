@@ -103,6 +103,16 @@ def decide(
         normalized = normalize_date(evidence.primary.transcript, context)
     else:
         normalized = normalize_amount(evidence.primary.transcript)
+    return _decide_normalized(
+        normalized, evidence, slot, context, state, scorer=scorer, policy=policy, costs=costs,
+    )
+
+
+def _decide_normalized(
+    normalized: NormalizedAmount | NormalizedDate | NormalizedDigitString,
+    evidence: ASREvidence, slot: SlotDefinition, context: InterpretationContext, state: RecoveryState,
+    *, scorer: ReliabilityScorer | None, policy: Policy, costs: IllustrativeCosts,
+) -> Decision:
     candidate = normalized.candidate
     estimate = (
         scorer.estimate(evidence, slot, context, candidate)
